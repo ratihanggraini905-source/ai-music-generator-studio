@@ -105,24 +105,24 @@ class MainActivity : ComponentActivity() {
                                                         if (endpoints == null || endpoints.length() == 0) {
                                                             "Tidak ditemukan named_endpoints. Kunci metadata: " + root.keys().asSequence().toList().joinToString()
                                                         } else {
-                                                            val report = StringBuilder("ENDPOINT GRADIO TERSEDIA (nama, deskripsi, parameter):\\n")
+                                                            val report = StringBuilder("ENDPOINT GRADIO TERSEDIA (nama, deskripsi, parameter):\n")
                                                             val keys = endpoints.keys()
                                                             while (keys.hasNext()) {
                                                                 val name = keys.next()
                                                                 val ep = endpoints.optJSONObject(name) ?: continue
-                                                                report.append("\\n").append(name)
+                                                                report.append("\n").append(name)
                                                                 val description = ep.optString("description")
                                                                 if (description.isNotBlank()) report.append(" — ").append(description.take(180))
                                                                 val parameters = ep.optJSONArray("parameters")
                                                                 if (parameters != null) {
                                                                     for (i in 0 until parameters.length()) {
                                                                         val p = parameters.optJSONObject(i) ?: continue
-                                                                        report.append("\\n  - ").append(p.optString("label", p.optString("parameter_name")))
+                                                                        report.append("\n  - ").append(p.optString("label", p.optString("parameter_name")))
                                                                             .append(" [").append(p.optString("parameter_name")).append("]")
                                                                             .append(": ").append(p.optJSONObject("type")?.optString("type") ?: "unknown")
                                                                     }
                                                                 }
-                                                                report.append("\\n")
+                                                                report.append("\n")
                                                             }
                                                             report.toString().take(14000)
                                                         }
