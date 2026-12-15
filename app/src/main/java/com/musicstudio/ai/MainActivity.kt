@@ -1,5 +1,6 @@
 package com.musicstudio.ai
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -44,6 +45,10 @@ class MainActivity : ComponentActivity() {
         player = ExoPlayer.Builder(this).build()
         setContent {
             StudioScreen(
+                onOpenFreeAI = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://huggingface.co/spaces/ACE-Music/Ace-Step-v1.5"))
+                    startActivity(intent)
+                },
                 onAudioSelected = { uri ->
                     player.setMediaItem(MediaItem.fromUri(uri))
                     player.prepare()
@@ -115,6 +120,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun StudioScreen(
+    onOpenFreeAI: () -> Unit,
     onAudioSelected: (Uri) -> Unit,
     onPlay: () -> Unit,
     onPause: () -> Unit,
@@ -225,7 +231,11 @@ private fun StudioScreen(
             Divider(color = Color.DarkGray)
             Text("STATUS ENGINE", color = Color.White)
             Text("Impor & preview audio: tersedia di aplikasi", color = Color.LightGray)
-            Text("AI generation: memerlukan backend ACE-Step 1.5 aktif", color = Color.LightGray)
+            Text("AI generation langsung di aplikasi memerlukan server GPU. Untuk opsi tanpa biaya server, gunakan demo resmi berikut.", color = Color.LightGray)
+            OutlinedButton(onClick = onOpenFreeAI, modifier = Modifier.fillMaxWidth()) {
+                Text("Buka ACE-Step AI Gratis Online")
+            }
+            Text("Catatan: demo dibuka di browser. Audio perlu diunggah di halaman demo; belum otomatis dikirim dari aplikasi. Ketersediaan dan antrean mengikuti layanan Hugging Face.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
             Text("Catatan: model AI tidak berjalan di HP Android biasa.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
         }
     }
