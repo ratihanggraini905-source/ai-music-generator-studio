@@ -156,37 +156,75 @@ class MainActivity : ComponentActivity() {
                                                             labels[c.optInt("id")] = "${c.optString("type")}:${label.ifBlank { c.optString("type") }}"
                                                         }
                                                         val deps = config.optJSONArray("dependencies")
-                                                        val out = StringBuilder("\\n\\nEVENT WIRING DARI /config:\\n")
+                                                        val out = StringBuilder("\\n\\nRINGKASAN EVENT GENERATE ACE-STEP:\\n")
+                                                        val depList = mutableListOf<JSONObject>()
                                                         if (deps != null) for (di in 0 until deps.length()) {
-                                                            val dep = deps.optJSONObject(di) ?: continue
-                                                            val inputs = dep.optJSONArray("inputs")
-                                                            val outputs = dep.optJSONArray("outputs")
-                                                            val inputLabels = mutableListOf<String>()
-                                                            if (inputs != null) for (ii in 0 until inputs.length()) {
-                                                                val id = inputs.optInt(ii, -1)
-                                                                inputLabels.add(labels[id] ?: "component#$id")
-                                                            }
-                                                            val outputLabels = mutableListOf<String>()
-                                                            if (outputs != null) for (oi in 0 until outputs.length()) {
-                                                                val id = outputs.optInt(oi, -1)
-                                                                outputLabels.add(labels[id] ?: "component#$id")
-                                                            }
-                                                            val apiName = dep.optString("api_name", "")
-                                                            val joined = (inputLabels + outputLabels).joinToString(" ").lowercase()
-                                                            val relevant = joined.contains("generate") || joined.contains("source audio") ||
-                                                                joined.contains("generated audio") || joined.contains("status") ||
-                                                                joined.contains("audio codes") || apiName.contains("generate", true) ||
-                                                                apiName.contains("cover", true) || apiName.contains("repaint", true)
-                                                            if (relevant) {
-                                                                out.append("fn_index=").append(dep.optInt("id", di))
-                                                                    .append(" api_name=").append(apiName)
-                                                                    .append(" queue=").append(dep.optBoolean("queue", false))
-                                                                    .append(" inputs=").append(inputLabels.joinToString(" | "))
-                                                                    .append(" outputs=").append(outputLabels.joinToString(" | "))
-                                                                    .append(" targets=").append(dep.optJSONArray("targets")?.toString().orEmpty()).append("\\n")
+                                                            deps.optJSONObject(di)?.let { depList.add(it) }
+                                                        }
+                                                        fun names(dep: JSONObject, key: String): List<String> {
+                                                            val arr = dep.optJSONArray(key) ?: return emptyList()
+                                                            return (0 until arr.length()).map { ix ->
+                                                                val id = arr.optInt(ix, -1)
+                                                                labels[id] ?: "component#$id"
                                                             }
                                                         }
-                                                        out.toString().take(9000)
+                                                        // Find the actual Generate button and print its event plus chained callbacks.
+                                                        val generateIds = mutableSetOf<Int>()
+                                                        if (components != null) for (ci in 0 until components.length()) {
+                                                            val c = components.optJSONObject(ci) ?: continue
+                                                            val props = c.optJSONObject("props") ?: continue
+                                                            val descriptor = listOf(
+                                                                props.optString("label"), props.optString("value"),
+                                                                props.optString("elem_id"), props.optString("name")
+                                                            ).joinToString(" ").lowercase()
+                                                            if (descriptor.contains("generate") || descriptor.contains("acestep-generate")) {
+                                                                generateIds.add(c.optInt("id"))
+                                                                out.append("KOMPONEN TOMBOL: id=").append(c.optInt("id"))
+                                                                    .append(" type=").append(c.optString("type"))
+                                                                    .append(" detail=").append(descriptor.take(220)).append("\\n")
+                                                            }
+                                                        }
+                                                        val relevant = mutableSetOf<Int>()
+                                                        // Direct button events.
+                                                        for (i in depList.indices) {
+                                                            val targets = depList[i].optJSONArray("targets") ?: continue
+                                                            for (j in 0 until targets.length()) {
+                                                                val target = targets.optJSONArray(j) ?: continue
+                                                                if (target.length() > 0 && generateIds.contains(target.optInt(0, -1))) relevant.add(i)
+                                                            }
+                                                        }
+                                                        // Include dependencies chained after the button event.
+                                                        var changed = true
+                                                        while (changed) {
+                                                            changed = false
+                                                            for (i in depList.indices) {
+                                                                val after = depList[i].optInt("trigger_after", -1)
+                                                                if (after >= 0 && relevant.contains(after) && relevant.add(i)) changed = true
+                                                            }
+                                                        }
+                                                        // Also include any likely audio-generation dependency in case button labels are hidden.
+                                                        for (i in depList.indices) {
+                                                            val dep = depList[i]
+                                                            val ins = names(dep, "inputs").joinToString(" | ")
+                                                            val outs = names(dep, "outputs").joinToString(" | ")
+                                                            val api = dep.optString("api_name", "")
+                                                            if ((outs.contains("Generated Music", true) || outs.contains("Generated Audio", true)) ||
+                                                                (ins.contains("Source Audio", true) && outs.contains("audio", true)) ||
+                                                                api.contains("generation_wrapper", true) || api.contains("generate", true)) relevant.add(i)
+                                                        }
+                                                        for (i in relevant.sorted()) {
+                                                            val dep = depList[i]
+                                                            out.append("\\nDEPENDENCY id=").append(dep.optInt("id", i))
+                                                                .append(" fn_index=").append(i)
+                                                                .append(" api_name=").append(dep.optString("api_name", ""))
+                                                                .append(" queue=").append(dep.optBoolean("queue", false))
+                                                                .append(" trigger_after=").append(dep.optInt("trigger_after", -1))
+                                                                .append("\\nINPUTS: ").append(names(dep, "inputs").joinToString(" | "))
+                                                                .append("\\nOUTPUTS: ").append(names(dep, "outputs").joinToString(" | "))
+                                                                .append("\\nTARGETS: ").append(dep.optJSONArray("targets")?.toString().orEmpty())
+                                                                .append("\\n")
+                                                        }
+                                                        out.toString().take(12000)
                                                     }
                                                 }
                                             }.getOrElse { "\\nCONFIG ERROR: ${it.message}" }
