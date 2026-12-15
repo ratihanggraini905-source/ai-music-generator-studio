@@ -105,26 +105,17 @@ class MainActivity : ComponentActivity() {
                                                         if (endpoints == null || endpoints.length() == 0) {
                                                             "Tidak ditemukan named_endpoints. Kunci metadata: " + root.keys().asSequence().toList().joinToString()
                                                         } else {
-                                                            val report = StringBuilder("ENDPOINT GRADIO TERSEDIA (nama, deskripsi, parameter):\n")
+                                                            val report = StringBuilder("ENDPOINT ACE-STEP (ringkas):\\n")
                                                             val keys = endpoints.keys()
                                                             while (keys.hasNext()) {
                                                                 val name = keys.next()
                                                                 val ep = endpoints.optJSONObject(name) ?: continue
-                                                                report.append("\n").append(name)
                                                                 val description = ep.optString("description")
-                                                                if (description.isNotBlank()) report.append(" — ").append(description.take(180))
-                                                                val parameters = ep.optJSONArray("parameters")
-                                                                if (parameters != null) {
-                                                                    for (i in 0 until parameters.length()) {
-                                                                        val p = parameters.optJSONObject(i) ?: continue
-                                                                        report.append("\n  - ").append(p.optString("label", p.optString("parameter_name")))
-                                                                            .append(" [").append(p.optString("parameter_name")).append("]")
-                                                                            .append(": ").append(p.optJSONObject("type")?.optString("type") ?: "unknown")
-                                                                    }
-                                                                }
-                                                                report.append("\n")
+                                                                report.append(name)
+                                                                if (description.isNotBlank()) report.append(" — ").append(description.take(90))
+                                                                report.append("\\n")
                                                             }
-                                                            report.toString().take(14000)
+                                                            report.toString().take(2600)
                                                         }
                                                     }
                                                 }
@@ -294,6 +285,16 @@ private fun StudioScreen(
                 status = "Prompt disalin."
             }, modifier = Modifier.fillMaxWidth()) { Text("Salin Prompt AI") }
             Text(status, color = if (status.startsWith("Gagal")) Color(0xFFFF8A80) else Color(0xFFFFD180))
+            if (status.startsWith("Gagal")) {
+                OutlinedButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("ACE-Step diagnostic", status))
+                        Toast.makeText(context, "Hasil diagnostik disalin. Tempelkan di chat.", Toast.LENGTH_LONG).show()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("SALIN HASIL DIAGNOSTIK") }
+            }
             Divider(color = Color.DarkGray)
             Text("STATUS ENGINE", color = Color.White)
             Text("Impor & preview audio: tersedia di aplikasi", color = Color.LightGray)
