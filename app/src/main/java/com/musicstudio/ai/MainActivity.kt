@@ -96,10 +96,40 @@ class MainActivity : ComponentActivity() {
                                         if (r.code == 405 || r.code == 404) {
                                             val apiInfo = runCatching {
                                                 http.newCall(req("$base/gradio_api/info").get().build()).execute().use { info ->
-                                                    info.body?.string().orEmpty().take(6000)
+                                                    val rawInfo = info.body?.string().orEmpty()
+                                                    if (!info.isSuccessful) {
+                                                        "Metadata Gradio gagal HTTP ${info.code}: ${rawInfo.take(1200)}"
+                                                    } else {
+                                                        val root = JSONObject(rawInfo)
+                                                        val endpoints = root.optJSONObject("named_endpoints")
+                                                        if (endpoints == null || endpoints.length() == 0) {
+                                                            "Tidak ditemukan named_endpoints. Kunci metadata: " + root.keys().asSequence().toList().joinToString()
+                                                        } else {
+                                                            val report = StringBuilder("ENDPOINT GRADIO TERSEDIA (nama, deskripsi, parameter):\\n")
+                                                            val keys = endpoints.keys()
+                                                            while (keys.hasNext()) {
+                                                                val name = keys.next()
+                                                                val ep = endpoints.optJSONObject(name) ?: continue
+                                                                report.append("\\n").append(name)
+                                                                val description = ep.optString("description")
+                                                                if (description.isNotBlank()) report.append(" — ").append(description.take(180))
+                                                                val parameters = ep.optJSONArray("parameters")
+                                                                if (parameters != null) {
+                                                                    for (i in 0 until parameters.length()) {
+                                                                        val p = parameters.optJSONObject(i) ?: continue
+                                                                        report.append("\\n  - ").append(p.optString("label", p.optString("parameter_name")))
+                                                                            .append(" [").append(p.optString("parameter_name")).append("]")
+                                                                            .append(": ").append(p.optJSONObject("type")?.optString("type") ?: "unknown")
+                                                                    }
+                                                                }
+                                                                report.append("\\n")
+                                                            }
+                                                            report.toString().take(14000)
+                                                        }
+                                                    }
                                                 }
-                                            }.getOrDefault("Tidak dapat membaca metadata Gradio.")
-                                            error("Space Hugging Face tidak mengaktifkan REST API /v1. HTTP ${r.code}. Metadata Gradio: $apiInfo")
+                                            }.getOrElse { "Tidak dapat membaca metadata Gradio: ${it.message}" }
+                                            error("REST /v1/music/generate tidak tersedia (HTTP ${r.code}). Daftar endpoint Space: $apiInfo")
                                         }
                                         error("ACE-Step ${r.code}: $raw")
                                     }
