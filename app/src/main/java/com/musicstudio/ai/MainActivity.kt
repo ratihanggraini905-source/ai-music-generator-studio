@@ -105,33 +105,39 @@ class MainActivity : ComponentActivity() {
                                                         if (endpoints == null || endpoints.length() == 0) {
                                                             "Tidak ditemukan named_endpoints. Kunci metadata: " + root.keys().asSequence().toList().joinToString()
                                                         } else {
-                                                            val report = StringBuilder("KANDIDAT GENERATE ACE-STEP — nama, fungsi, parameter:\\n")
+                                                            val report = StringBuilder("DETAIL ENDPOINT GENERATE ACE-STEP:\\n")
                                                             val keys = endpoints.keys()
                                                             while (keys.hasNext()) {
                                                                 val name = keys.next()
                                                                 val ep = endpoints.optJSONObject(name) ?: continue
                                                                 val description = ep.optString("description")
                                                                 val params = ep.optJSONArray("parameters")
-                                                                val labels = mutableListOf<String>()
-                                                                if (params != null) {
-                                                                    for (i in 0 until params.length()) {
-                                                                        val p = params.optJSONObject(i) ?: continue
-                                                                        val label = p.optString("label").ifBlank { p.optString("parameter_name") }
-                                                                        val type = p.optJSONObject("parameter_type")?.optString("type")
-                                                                            ?: p.optString("type")
-                                                                        if (label.isNotBlank()) labels.add(if (type.isNotBlank()) "$label:$type" else label)
+                                                                val searchable = "$name $description".lowercase()
+                                                                val relevant = listOf("lambda_4", "lambda_5", "lambda_6", "lambda_7", "lambda_8", "lambda_9", "handle_create_sample_wrapper", "handle_format_sample_wrapper", "process_source_audio_wrapper", "load_metadata", "generate", "cover", "repaint", "inference").any { searchable.contains(it) }
+                                                                if (relevant) {
+                                                                    report.append("\\nENDPOINT ").append(name).append("\\n")
+                                                                    if (description.isNotBlank()) report.append("FUNGSI: ").append(description.take(300)).append("\\n")
+                                                                    if (params != null) {
+                                                                        for (i in 0 until params.length()) {
+                                                                            val p = params.optJSONObject(i) ?: continue
+                                                                            report.append("INPUT ").append(i + 1).append(": ")
+                                                                                .append(p.optString("label").ifBlank { p.optString("parameter_name", "parameter") })
+                                                                                .append(" | SCHEMA: ")
+                                                                                .append(p.optJSONObject("parameter_type")?.toString() ?: p.optString("type", "unknown"))
+                                                                                .append(" | DEFAULT: ").append(p.opt("parameter_default")?.toString() ?: "none")
+                                                                                .append("\\n")
+                                                                        }
+                                                                    }
+                                                                    val returns = ep.optJSONArray("returns")
+                                                                    if (returns != null) {
+                                                                        for (i in 0 until returns.length()) {
+                                                                            report.append("OUTPUT ").append(i + 1).append(": ").append(returns.optJSONObject(i)?.toString() ?: returns.opt(i).toString()).append("\\n")
+                                                                        }
                                                                     }
                                                                 }
-                                                                val searchable = "$name $description ${labels.joinToString(" ")}".lowercase()
-                                                                val relevant = listOf("generate", "process", "create", "cover", "repaint", "inference", "audio", "music", "caption", "lyrics", "prompt", "task_type").any { searchable.contains(it) }
-                                                                if (relevant) {
-                                                                    report.append(name)
-                                                                    if (description.isNotBlank()) report.append(" — ").append(description.take(120))
-                                                                    if (labels.isNotEmpty()) report.append("\\n  PARAM: ").append(labels.joinToString(", ").take(500))
-                                                                    report.append("\\n")
-                                                                }
                                                             }
-                                                            report.toString().take(9000)
+                                                            report.toString().take(14000)
+                                                        }
                                                         }
                                                     }
                                                 }
