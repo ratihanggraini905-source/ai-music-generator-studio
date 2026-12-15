@@ -71,10 +71,6 @@ class MainActivity : ComponentActivity() {
                                 contentResolver.openInputStream(uri)?.use { input ->
                                     temp!!.outputStream().use { output -> input.copyTo(output) }
                                 } ?: error("Tidak dapat membaca file audio.")
-                                val base = server.trim().trimEnd('/')
-                                require(base.startsWith("http://") || base.startsWith("https://")) {
-                                    "Alamat server harus diawali http:// atau https://"
-                                }
                                 val body = MultipartBody.Builder()
                                     .setType(MultipartBody.FORM)
                                     .addFormDataPart("mode", mode)
