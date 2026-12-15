@@ -56,7 +56,13 @@ class MainActivity : ComponentActivity() {
                         try {
                             complete(null, "Mengirim audio ke server AI…")
                             val resultUrl = withContext(Dispatchers.IO) {
-                                temp = File(cacheDir, "source_upload_${System.currentTimeMillis()}.mp3")
+                                val mimeType = contentResolver.getType(uri) ?: "audio/mpeg"
+                                val extension = when {
+                                    mimeType.contains("wav", ignoreCase = true) -> ".wav"
+                                    mimeType.contains("flac", ignoreCase = true) -> ".flac"
+                                    else -> ".mp3"
+                                }
+                                temp = File(cacheDir, "source_upload_${System.currentTimeMillis()}$extension")
                                 contentResolver.openInputStream(uri)?.use { input ->
                                     temp!!.outputStream().use { output -> input.copyTo(output) }
                                 } ?: error("Tidak dapat membaca file audio.")
@@ -71,7 +77,7 @@ class MainActivity : ComponentActivity() {
                                     .addFormDataPart("prompt", prompt)
                                     .addFormDataPart(
                                         "audio", temp!!.name,
-                                        temp!!.asRequestBody("audio/mpeg".toMediaType())
+                                        temp!!.asRequestBody(mimeType.toMediaType())
                                     ).build()
                                 val request = Request.Builder().url("$base/generate").post(body).build()
                                 http.newCall(request).execute().use { response ->
