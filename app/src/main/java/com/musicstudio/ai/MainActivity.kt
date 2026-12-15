@@ -1,8 +1,12 @@
 package com.musicstudio.ai
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -45,6 +49,11 @@ class MainActivity : ComponentActivity() {
         player = ExoPlayer.Builder(this).build()
         setContent {
             StudioScreen(
+                onCopyPrompt = { text ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("ACE-Step music prompt", text))
+                    Toast.makeText(this, "Prompt berhasil disalin. Tempel di halaman ACE-Step.", Toast.LENGTH_LONG).show()
+                },
                 onOpenFreeAI = {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://huggingface.co/spaces/ACE-Music/Ace-Step-v1.5"))
                     startActivity(intent)
@@ -120,6 +129,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun StudioScreen(
+    onCopyPrompt: (String) -> Unit,
     onOpenFreeAI: () -> Unit,
     onAudioSelected: (Uri) -> Unit,
     onPlay: () -> Unit,
@@ -201,15 +211,25 @@ private fun StudioScreen(
             )
 
             Text("AI GENERATOR GRATIS", color = Color.White)
-            Text("Generate memakai demo resmi ACE-Step di Hugging Face. Ketuk tombol di bawah, lalu unggah file audio dari halaman demo.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+            Text("Alur gratis: salin prompt dari pilihan mode/genre, buka demo ACE-Step, unggah audio secara manual, lalu tempel prompt. Tidak ada API berbayar.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+
+            OutlinedButton(
+                onClick = {
+                    val task = if (mode == "cover") "Create a cover/remix of the uploaded reference audio. Preserve recognizable melodic and vocal elements where possible, but change the arrangement." else "Create a completely new original composition inspired by the reference audio's mood and style. Do not copy its melody."
+                    val fullPrompt = "$task Genre: $genre. Additional direction: $prompt"
+                    onCopyPrompt(fullPrompt)
+                    status = "Prompt disalin. Buka demo, unggah audio sumber, lalu tempel prompt di kolom deskripsi."
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Salin Prompt AI") }
 
             Button(
                 onClick = {
-                    status = "Membuka demo ACE-Step. Pilih/unggah audio kembali di halaman demo."
+                    status = "Membuka demo ACE-Step. Unggah audio sumber dan tempel prompt yang sudah disalin."
                     onOpenFreeAI()
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Buka AI Gratis & Generate") }
+            ) { Text("Buka ACE-Step AI Gratis") }
 
             Text(status, color = if (status.startsWith("Gagal")) Color(0xFFFF8A80) else Color(0xFFFFD180))
             Divider(color = Color.DarkGray)
