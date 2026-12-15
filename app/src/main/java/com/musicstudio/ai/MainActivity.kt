@@ -15,72 +15,212 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
+    private lateinit var player: ExoPlayer
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.MINUTES)
+        .writeTimeout(30, TimeUnit.MINUTES)
+        .callTimeout(35, TimeUnit.MINUTES)
+        .build()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val player = ExoPlayer.Builder(this).build()
-        setContent { StudioScreen(
-            onAudioSelected = { uri -> player.setMediaItem(MediaItem.fromUri(uri)); player.prepare() },
-            onPlay = { player.play() }, onPause = { player.pause() }
-        ) }
+        player = ExoPlayer.Builder(this).build()
+        setContent {
+            StudioScreen(
+                onAudioSelected = { uri ->
+                    player.setMediaItem(MediaItem.fromUri(uri))
+                    player.prepare()
+                },
+                onPlay = { player.play() },
+                onPause = { player.pause() },
+                onGenerate = { uri, server, mode, genre, prompt, complete ->
+                    lifecycleScope.launch {
+                        var temp: File? = null
+                        try {
+                            complete(null, "Mengirim audio ke server AI…")
+                            val resultUrl = withContext(Dispatchers.IO) {
+                                temp = File(cacheDir, "source_upload_${System.currentTimeMillis()}.mp3")
+                                contentResolver.openInputStream(uri)?.use { input ->
+                                    temp!!.outputStream().use { output -> input.copyTo(output) }
+                                } ?: error("Tidak dapat membaca file audio.")
+                                val base = server.trim().trimEnd('/')
+                                require(base.startsWith("http://") || base.startsWith("https://")) {
+                                    "Alamat server harus diawali http:// atau https://"
+                                }
+                                val body = MultipartBody.Builder()
+                                    .setType(MultipartBody.FORM)
+                                    .addFormDataPart("mode", mode)
+                                    .addFormDataPart("genre", genre)
+                                    .addFormDataPart("prompt", prompt)
+                                    .addFormDataPart(
+                                        "audio", temp!!.name,
+                                        temp!!.asRequestBody("audio/mpeg".toMediaType())
+                                    ).build()
+                                val request = Request.Builder().url("$base/generate").post(body).build()
+                                http.newCall(request).execute().use { response ->
+                                    val raw = response.body?.string().orEmpty()
+                                    if (!response.isSuccessful) {
+                                        val detail = runCatching { JSONObject(raw).optString("detail") }.getOrNull()
+                                        error(detail?.takeIf { it.isNotBlank() } ?: "Server error ${response.code}")
+                                    }
+                                    val json = JSONObject(raw)
+                                    require(json.optBoolean("success")) { "Server tidak mengembalikan hasil audio." }
+                                    val path = json.getString("audio_url")
+                                    if (path.startsWith("http")) path else "$base/${path.trimStart('/')}"
+                                }
+                            }
+                            player.setMediaItem(MediaItem.fromUri(resultUrl))
+                            player.prepare()
+                            player.play()
+                            complete(resultUrl, "Selesai. Hasil AI sedang diputar.")
+                        } catch (e: Exception) {
+                            complete(null, "Gagal: ${e.message ?: "Tidak dapat terhubung ke server AI."}")
+                        } finally {
+                            temp?.delete()
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    override fun onDestroy() {
+        player.release()
+        super.onDestroy()
     }
 }
 
 @Composable
-private fun StudioScreen(onAudioSelected: (Uri) -> Unit, onPlay: () -> Unit, onPause: () -> Unit) {
-    var audioName by remember { mutableStateOf("No audio selected") }
-    var mode by remember { mutableStateOf("AI Cover / Remix") }
+private fun StudioScreen(
+    onAudioSelected: (Uri) -> Unit,
+    onPlay: () -> Unit,
+    onPause: () -> Unit,
+    onGenerate: (Uri, String, String, String, String, (String?, String) -> Unit) -> Unit
+) {
+    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+    var audioName by remember { mutableStateOf("Belum ada audio dipilih") }
+    var mode by remember { mutableStateOf("cover") }
     var genre by remember { mutableStateOf("Pop") }
-    var message by remember { mutableStateOf("Import an audio file to begin.") }
+    var prompt by remember { mutableStateOf("Ubah aransemen dan instrumen, pertahankan nuansa melodi.") }
+    var server by remember { mutableStateOf("http://10.0.2.2:8000") }
+    var status by remember { mutableStateOf("Impor MP3/WAV untuk memulai.") }
+    var generating by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { onAudioSelected(uri); audioName = uri.lastPathSegment ?: "Selected audio"; message = "Audio loaded. Preview is ready." }
+        if (uri != null) {
+            selectedUri = uri
+            onAudioSelected(uri)
+            audioName = uri.lastPathSegment?.substringAfterLast('/') ?: "Audio dipilih"
+            status = "Audio berhasil dimuat. Tekan Play untuk memeriksa."
+        }
     }
+
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Color(0xFFB39DFF), background = Color(0xFF090B14), surface = Color(0xFF171A29)
     )) {
-        Column(Modifier.fillMaxSize().background(Color(0xFF090B14)).verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Column(
+            Modifier.fillMaxSize().background(Color(0xFF090B14))
+                .verticalScroll(rememberScrollState()).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Text("AI MUSIC", style = MaterialTheme.typography.labelLarge, color = Color(0xFFB39DFF))
             Text("GENERATOR STUDIO", style = MaterialTheme.typography.headlineMedium, color = Color.White)
-            Text("Reference-based music workspace", color = Color.LightGray)
-            Spacer(Modifier.height(24.dp))
+            Text("AI Cover • Remix • Recreate", color = Color.LightGray)
+
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF171A29))) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("SOURCE AUDIO", color = Color.White)
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("AUDIO SUMBER", color = Color.White)
                     Text(audioName, color = Color.LightGray)
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = { picker.launch(arrayOf("audio/mpeg", "audio/wav", "audio/*")) }) { Text("Import MP3 / WAV") }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onPlay) { Text("Play") }
-                        OutlinedButton(onClick = onPause) { Text("Pause") }
+                    Button(onClick = { picker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Impor MP3 / WAV")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = onPlay, enabled = selectedUri != null) { Text("Play") }
+                        OutlinedButton(onClick = onPause, enabled = selectedUri != null) { Text("Pause") }
                     }
                 }
             }
-            Spacer(Modifier.height(18.dp))
-            Text("GENERATION MODE", color = Color.White)
-            listOf("AI Cover / Remix", "AI Recreate").forEach { item ->
-                FilterChip(selected = mode == item, onClick = { mode = item }, label = { Text(item) })
+
+            Text("MODE GENERATE", color = Color.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = mode == "cover", onClick = { mode = "cover" }, label = { Text("AI Cover / Remix") })
+                FilterChip(selected = mode == "recreate", onClick = { mode = "recreate" }, label = { Text("AI Recreate") })
             }
-            Spacer(Modifier.height(12.dp))
+            Text(
+                if (mode == "cover") "Mengubah aransemen sumber dengan mempertahankan struktur/melodi sejauh kemampuan model."
+                else "Membuat komposisi baru dengan audio sumber sebagai referensi.",
+                color = Color.LightGray,
+                style = MaterialTheme.typography.bodySmall
+            )
+
             Text("GENRE", color = Color.White)
-            var expanded by remember { mutableStateOf(false) }
             Box {
                 OutlinedButton(onClick = { expanded = true }) { Text(genre) }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    listOf("Pop","Rock","EDM","Jazz","Acoustic","R&B","Dangdut","Reggae","Classical").forEach {
+                    listOf("Pop", "Rock", "EDM", "Jazz", "Acoustic", "R&B", "Dangdut", "Reggae", "Classical").forEach {
                         DropdownMenuItem(text = { Text(it) }, onClick = { genre = it; expanded = false })
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = { message = "AI engine is not configured yet. Import and preview work; generation will activate after a compatible model/backend is connected." }, modifier = Modifier.fillMaxWidth()) { Text("Generate Music") }
-            Text(message, color = Color(0xFFFFD180), modifier = Modifier.padding(top = 12.dp))
-            Spacer(Modifier.height(28.dp))
-            Text("ENGINE STATUS", color = Color.White)
-            Text("Local audio import & playback: available", color = Color.LightGray)
-            Text("AI generation backend: not connected", color = Color.LightGray)
+
+            Text("ARAHAN MUSIK", color = Color.White)
+            OutlinedTextField(
+                value = prompt, onValueChange = { prompt = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Contoh: jazz piano, tempo santai, bass lembut…") },
+                minLines = 2
+            )
+
+            Text("ALAMAT SERVER AI", color = Color.White)
+            OutlinedTextField(
+                value = server, onValueChange = { server = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("https://alamat-server-anda") }
+            )
+            Text("Server ACE-Step 1.5 harus aktif dan memiliki GPU. Alamat di atas hanya contoh lokal emulator.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+
+            Button(
+                onClick = {
+                    val uri = selectedUri
+                    if (uri == null) status = "Pilih audio sumber terlebih dahulu."
+                    else {
+                        generating = true
+                        status = "Menghubungi server AI…"
+                        onGenerate(uri, server, mode, genre, prompt) { _, message ->
+                            status = message
+                            generating = false
+                        }
+                    }
+                },
+                enabled = selectedUri != null && !generating,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (generating) "Sedang Generate…" else "Generate Music") }
+
+            if (generating) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(status, color = if (status.startsWith("Gagal")) Color(0xFFFF8A80) else Color(0xFFFFD180))
+            Divider(color = Color.DarkGray)
+            Text("STATUS ENGINE", color = Color.White)
+            Text("Impor & preview audio: tersedia di aplikasi", color = Color.LightGray)
+            Text("AI generation: memerlukan backend ACE-Step 1.5 aktif", color = Color.LightGray)
+            Text("Catatan: model AI tidak berjalan di HP Android biasa.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
