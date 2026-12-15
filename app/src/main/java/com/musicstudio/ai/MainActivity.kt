@@ -141,7 +141,56 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                             }.getOrElse { "Tidak dapat membaca metadata Gradio: ${it.message}" }
-                                            error("REST /v1/music/generate tidak tersedia (HTTP ${r.code}). Daftar endpoint Space: $apiInfo")
+                                            val configInfo = runCatching {
+                                                http.newCall(req("$base/config").get().build()).execute().use { cfg ->
+                                                    val rawConfig = cfg.body?.string().orEmpty()
+                                                    if (!cfg.isSuccessful) "CONFIG HTTP ${cfg.code}: ${rawConfig.take(500)}"
+                                                    else {
+                                                        val config = JSONObject(rawConfig)
+                                                        val components = config.optJSONArray("components")
+                                                        val labels = mutableMapOf<Int, String>()
+                                                        if (components != null) for (ci in 0 until components.length()) {
+                                                            val c = components.optJSONObject(ci) ?: continue
+                                                            val props = c.optJSONObject("props")
+                                                            val label = props?.optString("label").orEmpty()
+                                                            labels[c.optInt("id")] = "${c.optString("type")}:${label.ifBlank { c.optString("type") }}"
+                                                        }
+                                                        val deps = config.optJSONArray("dependencies")
+                                                        val out = StringBuilder("\\n\\nEVENT WIRING DARI /config:\\n")
+                                                        if (deps != null) for (di in 0 until deps.length()) {
+                                                            val dep = deps.optJSONObject(di) ?: continue
+                                                            val inputs = dep.optJSONArray("inputs")
+                                                            val outputs = dep.optJSONArray("outputs")
+                                                            val inputLabels = mutableListOf<String>()
+                                                            if (inputs != null) for (ii in 0 until inputs.length()) {
+                                                                val id = inputs.optInt(ii, -1)
+                                                                inputLabels.add(labels[id] ?: "component#$id")
+                                                            }
+                                                            val outputLabels = mutableListOf<String>()
+                                                            if (outputs != null) for (oi in 0 until outputs.length()) {
+                                                                val id = outputs.optInt(oi, -1)
+                                                                outputLabels.add(labels[id] ?: "component#$id")
+                                                            }
+                                                            val apiName = dep.optString("api_name", "")
+                                                            val joined = (inputLabels + outputLabels).joinToString(" ").lowercase()
+                                                            val relevant = joined.contains("generate") || joined.contains("source audio") ||
+                                                                joined.contains("generated audio") || joined.contains("status") ||
+                                                                joined.contains("audio codes") || apiName.contains("generate", true) ||
+                                                                apiName.contains("cover", true) || apiName.contains("repaint", true)
+                                                            if (relevant) {
+                                                                out.append("fn_index=").append(dep.optInt("id", di))
+                                                                    .append(" api_name=").append(apiName)
+                                                                    .append(" queue=").append(dep.optBoolean("queue", false))
+                                                                    .append(" inputs=").append(inputLabels.joinToString(" | "))
+                                                                    .append(" outputs=").append(outputLabels.joinToString(" | "))
+                                                                    .append(" targets=").append(dep.optJSONArray("targets")?.toString().orEmpty()).append("\\n")
+                                                            }
+                                                        }
+                                                        out.toString().take(9000)
+                                                    }
+                                                }
+                                            }.getOrElse { "\\nCONFIG ERROR: ${it.message}" }
+                                            error("REST /v1/music/generate tidak tersedia (HTTP ${r.code}). Endpoint metadata: $apiInfo$configInfo")
                                         }
                                         error("ACE-Step ${r.code}: $raw")
                                     }
