@@ -105,17 +105,33 @@ class MainActivity : ComponentActivity() {
                                                         if (endpoints == null || endpoints.length() == 0) {
                                                             "Tidak ditemukan named_endpoints. Kunci metadata: " + root.keys().asSequence().toList().joinToString()
                                                         } else {
-                                                            val report = StringBuilder("ENDPOINT ACE-STEP (ringkas):\\n")
+                                                            val report = StringBuilder("KANDIDAT GENERATE ACE-STEP — nama, fungsi, parameter:\\n")
                                                             val keys = endpoints.keys()
                                                             while (keys.hasNext()) {
                                                                 val name = keys.next()
                                                                 val ep = endpoints.optJSONObject(name) ?: continue
                                                                 val description = ep.optString("description")
-                                                                report.append(name)
-                                                                if (description.isNotBlank()) report.append(" — ").append(description.take(90))
-                                                                report.append("\\n")
+                                                                val params = ep.optJSONArray("parameters")
+                                                                val labels = mutableListOf<String>()
+                                                                if (params != null) {
+                                                                    for (i in 0 until params.length()) {
+                                                                        val p = params.optJSONObject(i) ?: continue
+                                                                        val label = p.optString("label").ifBlank { p.optString("parameter_name") }
+                                                                        val type = p.optJSONObject("parameter_type")?.optString("type")
+                                                                            ?: p.optString("type")
+                                                                        if (label.isNotBlank()) labels.add(if (type.isNotBlank()) "$label:$type" else label)
+                                                                    }
+                                                                }
+                                                                val searchable = "$name $description ${labels.joinToString(" ")}".lowercase()
+                                                                val relevant = listOf("generate", "process", "create", "cover", "repaint", "inference", "audio", "music", "caption", "lyrics", "prompt", "task_type").any { searchable.contains(it) }
+                                                                if (relevant) {
+                                                                    report.append(name)
+                                                                    if (description.isNotBlank()) report.append(" — ").append(description.take(120))
+                                                                    if (labels.isNotEmpty()) report.append("\\n  PARAM: ").append(labels.joinToString(", ").take(500))
+                                                                    report.append("\\n")
+                                                                }
                                                             }
-                                                            report.toString().take(2600)
+                                                            report.toString().take(9000)
                                                         }
                                                     }
                                                 }
