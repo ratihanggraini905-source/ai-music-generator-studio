@@ -64,54 +64,69 @@ class MainActivity : ComponentActivity() {
                 },
                 onPlay = { player.play() },
                 onPause = { player.pause() },
-                onGenerate = { uri, server, mode, genre, prompt, complete ->
+                onGenerate = { uri, token, mode, genre, prompt, complete ->
                     lifecycleScope.launch {
                         var temp: File? = null
                         try {
-                            complete(null, "Mengirim audio ke server AI…")
-                            val resultUrl = withContext(Dispatchers.IO) {
-                                val mimeType = contentResolver.getType(uri) ?: "audio/mpeg"
-                                val extension = when {
-                                    mimeType.contains("wav", ignoreCase = true) -> ".wav"
-                                    mimeType.contains("flac", ignoreCase = true) -> ".flac"
-                                    else -> ".mp3"
+                            complete(null, "Mengirim audio ke ACE-Step gratis…")
+                            val resultFile = withContext(Dispatchers.IO) {
+                                val base = "https://ace-music-ace-step-v1-5.hf.space"
+                                val hfToken = token.trim()
+                                require(hfToken.startsWith("hf_")) { "Masukkan Hugging Face token (hf_...). Token memakai kuota ZeroGPU akun Anda." }
+                                val mime = contentResolver.getType(uri) ?: "audio/mpeg"
+                                val ext = if (mime.contains("wav", true)) ".wav" else if (mime.contains("flac", true)) ".flac" else ".mp3"
+                                temp = File(cacheDir, "source_\${System.currentTimeMillis()}\$ext")
+                                contentResolver.openInputStream(uri)?.use { input -> temp!!.outputStream().use { input.copyTo(it) } } ?: error("Tidak dapat membaca audio.")
+                                val cover = mode == "cover"
+                                val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+                                    .addFormDataPart("caption", "\$genre music. \$prompt")
+                                    .addFormDataPart("task_type", if (cover) "cover" else "text2music")
+                                    .addFormDataPart("thinking", "true")
+                                    .addFormDataPart("audio_format", "mp3")
+                                    .addFormDataPart("batch_size", "1")
+                                    .addFormDataPart("inference_steps", "8")
+                                    .addFormDataPart("audio_cover_strength", "0.8")
+                                    .addFormDataPart(if (cover) "src_audio" else "reference_audio", temp!!.name, temp!!.asRequestBody(mime.toMediaType()))
+                                    .build()
+                                fun req(url: String) = Request.Builder().url(url).header("X-HF-Authorization", "Bearer \$hfToken").header("Accept", "application/json")
+                                val jobId = http.newCall(req("\$base/v1/music/generate").post(body).build()).execute().use { r ->
+                                    val raw = r.body?.string().orEmpty()
+                                    if (!r.isSuccessful) error("ACE-Step \${r.code}: \$raw")
+                                    JSONObject(raw).optString("job_id").takeIf { it.isNotBlank() } ?: error("job_id tidak ditemukan: \$raw")
                                 }
-                                temp = File(cacheDir, "source_upload_${System.currentTimeMillis()}$extension")
-                                contentResolver.openInputStream(uri)?.use { input ->
-                                    temp!!.outputStream().use { output -> input.copyTo(output) }
-                                } ?: error("Tidak dapat membaca file audio.")
-                                val base = server.trim().trimEnd('/')
-                                require(base.startsWith("http://") || base.startsWith("https://")) {
-                                    "Alamat server harus diawali http:// atau https://"
-                                }
-                                val body = MultipartBody.Builder()
-                                    .setType(MultipartBody.FORM)
-                                    .addFormDataPart("mode", mode)
-                                    .addFormDataPart("genre", genre)
-                                    .addFormDataPart("prompt", prompt)
-                                    .addFormDataPart(
-                                        "audio", temp!!.name,
-                                        temp!!.asRequestBody(mimeType.toMediaType())
-                                    ).build()
-                                val request = Request.Builder().url("$base/generate").post(body).build()
-                                http.newCall(request).execute().use { response ->
-                                    val raw = response.body?.string().orEmpty()
-                                    if (!response.isSuccessful) {
-                                        val detail = runCatching { JSONObject(raw).optString("detail") }.getOrNull()
-                                        error(detail?.takeIf { it.isNotBlank() } ?: "Server error ${response.code}")
+                                var audioPath: String? = null
+                                var state = "queued"
+                                for (i in 0 until 450) {
+                                    kotlinx.coroutines.delay(2000)
+                                    val job = http.newCall(req("\$base/v1/jobs/\$jobId").get().build()).execute().use { r ->
+                                        val raw = r.body?.string().orEmpty()
+                                        if (!r.isSuccessful) error("Polling gagal \${r.code}: \$raw")
+                                        JSONObject(raw)
                                     }
-                                    val json = JSONObject(raw)
-                                    require(json.optBoolean("success")) { "Server tidak mengembalikan hasil audio." }
-                                    val path = json.getString("audio_url")
-                                    if (path.startsWith("http")) path else "$base/${path.trimStart('/')}"
+                                    state = job.optString("status", "unknown")
+                                    if (state == "failed") error("Generate gagal: \${job.optString("error")}")
+                                    if (state == "succeeded") {
+                                        val res = job.optJSONObject("result") ?: error("Hasil kosong.")
+                                        audioPath = res.optString("first_audio_path").takeIf { it.isNotBlank() }
+                                        if (audioPath == null) audioPath = res.optJSONArray("audio_paths")?.optString(0)
+                                        break
+                                    }
                                 }
+                                val path = audioPath ?: error("Waktu tunggu habis. Status: \$state")
+                                val url = if (path.startsWith("http")) path else "\$base/\${path.trimStart('/')}"
+                                val out = File(cacheDir, "generated_\${System.currentTimeMillis()}.mp3")
+                                http.newCall(req(url).get().build()).execute().use { r ->
+                                    if (!r.isSuccessful) error("Unduh audio gagal: \${r.code}")
+                                    r.body?.byteStream()?.use { input -> out.outputStream().use { input.copyTo(it) } } ?: error("Audio hasil kosong.")
+                                }
+                                out
                             }
-                            player.setMediaItem(MediaItem.fromUri(resultUrl))
+                            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(resultFile)))
                             player.prepare()
                             player.play()
-                            complete(resultUrl, "Selesai. Hasil AI sedang diputar.")
+                            complete(resultFile.absolutePath, "Berhasil! Musik AI selesai dan sedang diputar.")
                         } catch (e: Exception) {
-                            complete(null, "Gagal: ${e.message ?: "Tidak dapat terhubung ke server AI."}")
+                            complete(null, "Gagal: \${e.message ?: "Periksa token, kuota, atau antrean Hugging Face."}")
                         } finally {
                             temp?.delete()
                         }
@@ -141,7 +156,7 @@ private fun StudioScreen(
     var mode by remember { mutableStateOf("cover") }
     var genre by remember { mutableStateOf("Pop") }
     var prompt by remember { mutableStateOf("Ubah aransemen dan instrumen, pertahankan nuansa melodi.") }
-    var server by remember { mutableStateOf("http://10.0.2.2:8000") }
+    var hfToken by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Impor MP3/WAV untuk memulai.") }
     var generating by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
@@ -210,27 +225,32 @@ private fun StudioScreen(
                 minLines = 2
             )
 
-            Text("AI GENERATOR GRATIS", color = Color.White)
-            Text("Alur gratis: salin prompt dari pilihan mode/genre, buka demo ACE-Step, unggah audio secara manual, lalu tempel prompt. Tidak ada API berbayar.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-
-            OutlinedButton(
-                onClick = {
-                    val task = if (mode == "cover") "Create a cover/remix of the uploaded reference audio. Preserve recognizable melodic and vocal elements where possible, but change the arrangement." else "Create a completely new original composition inspired by the reference audio's mood and style. Do not copy its melody."
-                    val fullPrompt = "$task Genre: $genre. Additional direction: $prompt"
-                    onCopyPrompt(fullPrompt)
-                    status = "Prompt disalin. Buka demo, unggah audio sumber, lalu tempel prompt di kolom deskripsi."
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Salin Prompt AI") }
-
+            Text("AI GENERATOR GRATIS — ACE-STEP 1.5", color = Color.White)
+            Text("Menggunakan API resmi Space ACE-Music di Hugging Face. Gratis selama kuota ZeroGPU akun tersedia; antrean dan batas mengikuti Hugging Face.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(value = hfToken, onValueChange = { hfToken = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Hugging Face Access Token") }, placeholder = { Text("hf_...") }, singleLine = true)
+            TextButton(onClick = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://huggingface.co/settings/tokens"))) }) { Text("Buat token gratis") }
             Button(
                 onClick = {
-                    status = "Membuka demo ACE-Step. Unggah audio sumber dan tempel prompt yang sudah disalin."
-                    onOpenFreeAI()
+                    val uri = selectedUri
+                    if (uri == null) status = "Pilih audio sumber terlebih dahulu."
+                    else if (!hfToken.startsWith("hf_")) status = "Masukkan token Hugging Face."
+                    else {
+                        generating = true
+                        status = "Mengirim audio ke ACE-Step…"
+                        onGenerate(uri, hfToken, mode, genre, prompt) { _, message ->
+                            status = message
+                            generating = false
+                        }
+                    }
                 },
+                enabled = selectedUri != null && hfToken.startsWith("hf_") && !generating,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Buka ACE-Step AI Gratis") }
-
+            ) { Text(if (generating) "Sedang Generate…" else "GENERATE MUSIK AI GRATIS") }
+            OutlinedButton(onClick = {
+                val task = if (mode == "cover") "Create a cover/remix of the uploaded audio. Preserve recognizable melody where possible and change arrangement." else "Create an original composition inspired by the reference audio's mood and style, without copying its melody."
+                onCopyPrompt("\$task Genre: \$genre. \$prompt")
+                status = "Prompt disalin."
+            }, modifier = Modifier.fillMaxWidth()) { Text("Salin Prompt AI") }
             Text(status, color = if (status.startsWith("Gagal")) Color(0xFFFF8A80) else Color(0xFFFFD180))
             Divider(color = Color.DarkGray)
             Text("STATUS ENGINE", color = Color.White)
