@@ -92,7 +92,17 @@ class MainActivity : ComponentActivity() {
                                 fun req(url: String) = Request.Builder().url(url).header("X-HF-Authorization", "Bearer $hfToken").header("Accept", "application/json")
                                 val jobId = http.newCall(req("$base/v1/music/generate").post(body).build()).execute().use { r ->
                                     val raw = r.body?.string().orEmpty()
-                                    if (!r.isSuccessful) error("ACE-Step ${r.code}: $raw")
+                                    if (!r.isSuccessful) {
+                                        if (r.code == 405 || r.code == 404) {
+                                            val apiInfo = runCatching {
+                                                http.newCall(req("$base/gradio_api/info").get().build()).execute().use { info ->
+                                                    info.body?.string().orEmpty().take(6000)
+                                                }
+                                            }.getOrDefault("Tidak dapat membaca metadata Gradio.")
+                                            error("Space Hugging Face tidak mengaktifkan REST API /v1. HTTP ${r.code}. Metadata Gradio: $apiInfo")
+                                        }
+                                        error("ACE-Step ${r.code}: $raw")
+                                    }
                                     JSONObject(raw).optString("job_id").takeIf { it.isNotBlank() } ?: error("job_id tidak ditemukan: $raw")
                                 }
                                 var audioPath: String? = null
