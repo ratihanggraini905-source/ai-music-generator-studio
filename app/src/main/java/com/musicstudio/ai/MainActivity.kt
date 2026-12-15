@@ -212,9 +212,9 @@ private fun StudioScreen(
                     else {
                         generating = true
                         status = "Menghubungi server AI…"
-                        onGenerate(uri, server, mode, genre, prompt) { _, message ->
+                        onGenerate(uri, server, mode, genre, prompt) { resultUrl, message ->
                             status = message
-                            generating = false
+                            if (resultUrl != null || message.startsWith("Gagal") || message.startsWith("Selesai")) generating = false
                         }
                     }
                 },
@@ -227,11 +227,11 @@ private fun StudioScreen(
             Divider(color = Color.DarkGray)
             Text("STATUS ENGINE", color = Color.White)
             Text("Impor & preview audio: tersedia di aplikasi", color = Color.LightGray)
-            Text("AI generation langsung di aplikasi memerlukan server GPU. Untuk opsi tanpa biaya server, gunakan demo resmi berikut.", color = Color.LightGray)
+            Text("AI langsung menggunakan endpoint publik ACE-Step. Jika endpoint sedang tidak tersedia, gunakan demo web sebagai alternatif.", color = Color.LightGray)
             OutlinedButton(onClick = onOpenFreeAI, modifier = Modifier.fillMaxWidth()) {
                 Text("Buka ACE-Step AI Gratis Online")
             }
-            Text("Catatan: demo dibuka di browser. Audio perlu diunggah di halaman demo; belum otomatis dikirim dari aplikasi. Ketersediaan dan antrean mengikuti layanan Hugging Face.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
+            Text("Alternatif browser: audio perlu diunggah manual. Endpoint publik dapat memiliki antrean, batas penggunaan, atau downtime.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
             Text("Catatan: model AI tidak berjalan di HP Android biasa.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
         }
     }
