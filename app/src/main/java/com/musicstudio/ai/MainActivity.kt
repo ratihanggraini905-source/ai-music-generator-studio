@@ -138,7 +138,6 @@ class MainActivity : ComponentActivity() {
                                                             }
                                                             report.toString().take(14000)
                                                         }
-                                                        }
                                                     }
                                                 }
                                             }.getOrElse { "Tidak dapat membaca metadata Gradio: ${it.message}" }
